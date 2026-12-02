@@ -1,0 +1,150 @@
+const MonitoringEvent = require('../models/MonitoringEvent');
+const EmergencyAlert = require('../models/EmergencyAlert');
+const User = require('../models/User');
+const ApiError = require('../utils/ApiError');
+const { sendResponse } = require('../utils/apiResponse');
+const asyncHandler = require('../utils/asyncHandler');
+const { emitMonitoringUpdate, emitToRole, emitToUser } = require('../config/socket');
+const {
+  getAssignedUserIdsForCaretaker,
+  getActiveAssignmentsForUser,
+} = require('../services/accessService');
+const { createAndEmitNotification } = require('../services/notificationService');
+
+/**
+ * POST /api/monitoring/events
+ * Receives activity/fall detection events from the Python AI service or Admin.
+ */
+const createMonitoringEvent = asyncHandler(async (req, res) => {
+  const {
+    userId,
+    detectionType,
+    activityCategory,
+    confidenceScore,
+    detectedAt,
+    cameraId,
+    alertStatus,
+    xaiExplanation,
+  } = req.body;
+
+  const targetUser = await User.findById(userId);
+  if (!targetUser) {
+    throw new ApiError(404, 'Target user not found.');
+  }
+
+  const shouldTriggerAlert =
+    alertStatus === 'triggered' ||
+    (alertStatus === undefined && activityCategory !== 'Normal Activity');
+
+  const event = await MonitoringEvent.create({
+    user: userId,
+    detectionType,
+    activityCategory,
+    confidenceScore,
+    detectedAt: detectedAt || new Date(),
+    cameraId,
+    alertStatus: shouldTriggerAlert ? 'triggered' : alertStatus || 'none',
+    xaiExplanation,
+  });
+
+  let createdAlert = null;
+  if (shouldTriggerAlert) {
+    const activeAssignments = await getActiveAssignmentsForUser(userId);
+    const caretakerIds = activeAssignments.map((a) => a.caretaker._id);
+
+    const severity = activityCategory === 'Potential Fall' ? 'critical' : 'high';
+    const message = `${activityCategory} detected on camera ${cameraId} (confidence: ${Math.round(
+      confidenceScore * 100
+    )}%).`;
+
+    createdAlert = await EmergencyAlert.create({
+      user: userId,
+      monitoringEvent: event._id,
+      triggeredBy: 'ai_service',
+      severity,
+      status: 'countdown',
+      message,
+      notifiedCaretakers: caretakerIds,
+    });
+
+    event.linkedAlert = createdAlert._id;
+    await event.save();
+
+    emitToUser(String(userId), 'alert:new', createdAlert);
+    emitToRole('admin', 'alert:new', createdAlert);
+
+    await Promise.all(
+      activeAssignments.map((assignment) =>
+        createAndEmitNotification({
+          recipientId: assignment.caretaker.user._id,
+          type: 'emergency_alert',
+          title: `Emergency: ${activityCategory}`,
+          message: `${targetUser.name}: ${message}`,
+          relatedEntity: { entityType: 'EmergencyAlert', entityId: createdAlert._id },
+          socketEvent: 'alert:new',
+        })
+      )
+    );
+  }
+
+  emitMonitoringUpdate(String(userId), 'monitoring:event', event);
+
+  return sendResponse(res, 201, 'Monitoring event recorded successfully', {
+    event,
+    ...(createdAlert ? { alert: createdAlert } : {}),
+  });
+});
+
+/**
+ * GET /api/monitoring/events
+ */
+const listMonitoringEvents = asyncHandler(async (req, res) => {
+  const { userId, activityCategory, alertStatus, page = 1, limit = 20 } = req.query;
+  const filter = {};
+
+  if (req.user.role === 'user') {
+    filter.user = req.user._id;
+  } else if (req.user.role === 'caretaker') {
+    const assignedUserIds = await getAssignedUserIdsForCaretaker(req.user._id);
+    if (userId) {
+      const isAssigned = assignedUserIds.some((id) => String(id) === String(userId));
+      if (!isAssigned) {
+        throw new ApiError(403, 'You are not assigned to this user.');
+      }
+      filter.user = userId;
+    } else {
+      filter.user = { $in: assignedUserIds };
+    }
+  } else if (userId) {
+    filter.user = userId;
+  }
+
+  if (activityCategory) filter.activityCategory = activityCategory;
+  if (alertStatus) filter.alertStatus = alertStatus;
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, Number(limit) || 20));
+  const skip = (pageNum - 1) * limitNum;
+
+  const [events, total] = await Promise.all([
+    MonitoringEvent.find(filter)
+      .populate('user', 'name email')
+      .populate('linkedAlert', 'status severity')
+      .sort({ detectedAt: -1 })
+      .skip(skip)
+      .limit(limitNum),
+    MonitoringEvent.countDocuments(filter),
+  ]);
+
+  return sendResponse(res, 200, 'Monitoring events retrieved successfully', events, {
+    page: pageNum,
+    limit: limitNum,
+    total,
+    totalPages: Math.ceil(total / limitNum),
+  });
+});
+
+module.exports = {
+  createMonitoringEvent,
+  listMonitoringEvents,
+};
