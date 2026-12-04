@@ -93,7 +93,7 @@ CareVanta AI provides both a **Web Application and a Mobile Application**, conne
        |             |
        v             v
     Web App      Mobile App
-    (React)      (Flutter)
+    (React)    (React Native)
        |             |
        v             v
      Admin      User / Caretaker
@@ -105,7 +105,7 @@ CareVanta AI provides both a **Web Application and a Mobile Application**, conne
 |---|---|
 | Web Frontend | React.js |
 | UI Styling | Tailwind CSS |
-| Mobile Application | Flutter |
+| Mobile Application | React Native |
 | Backend | Node.js, Express.js |
 | Database | MongoDB |
 | AI Service | Python, FastAPI |
@@ -195,7 +195,7 @@ Each component will have its own setup instructions as development progresses.
 - Node.js and npm
 - Python
 - MongoDB
-- Flutter SDK
+- React Native CLI / Expo
 - Git
 
 ### Clone Repository
@@ -215,7 +215,7 @@ CareVanta-AI/
 │   └── React application
 │
 ├── mobile-app/
-│   └── Flutter application
+│   └── React Native application
 │
 ├── backend/
 │   └── Node.js and Express API
