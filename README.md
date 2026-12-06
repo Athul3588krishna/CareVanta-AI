@@ -233,16 +233,6 @@ CareVanta-AI/
 
 CareVanta AI is an academic project and a prototype for intelligent elderly care monitoring. AI-based alerts are intended to assist caretakers and should not replace professional medical supervision or emergency services.
 
-## 👨💻 Project Information
 
-**Project Name:** CareVanta AI
-
-**Project Type:** MCA Main Project
-
-**Domain:** Artificial Intelligence, Computer Vision, Healthcare Technology
-
-**Development:** Individual Project
-
----
 
 ⭐ If you find this project interesting, consider giving it a star!
