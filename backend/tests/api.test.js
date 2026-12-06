@@ -64,6 +64,7 @@ describe('CareVanta AI Backend API', () => {
       '/api/assignments',
       '/api/medical-records/123',
       '/api/monitoring/events',
+      '/api/monitoring/summary',
       '/api/alerts',
       '/api/notifications',
     ];

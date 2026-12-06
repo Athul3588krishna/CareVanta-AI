@@ -2,6 +2,7 @@ const express = require('express');
 const {
   createMonitoringEvent,
   listMonitoringEvents,
+  getMonitoringSummary,
 } = require('../controllers/monitoringController');
 const { protect, protectAiOrUser } = require('../middleware/authMiddleware');
 const { authorizeRoles } = require('../middleware/roleMiddleware');
@@ -18,5 +19,6 @@ router.post(
   createMonitoringEvent
 );
 router.get('/events', protect, listMonitoringEvents);
+router.get('/summary', protect, getMonitoringSummary);
 
 module.exports = router;

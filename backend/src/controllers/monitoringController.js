@@ -10,6 +10,7 @@ const {
   getActiveAssignmentsForUser,
 } = require('../services/accessService');
 const { createAndEmitNotification } = require('../services/notificationService');
+const { scheduleCountdownEscalation } = require('../services/alertEscalationService');
 
 /**
  * POST /api/monitoring/events
@@ -69,6 +70,8 @@ const createMonitoringEvent = asyncHandler(async (req, res) => {
 
     event.linkedAlert = createdAlert._id;
     await event.save();
+
+    scheduleCountdownEscalation(createdAlert._id);
 
     emitToUser(String(userId), 'alert:new', createdAlert);
     emitToRole('admin', 'alert:new', createdAlert);
@@ -144,7 +147,61 @@ const listMonitoringEvents = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * GET /api/monitoring/summary
+ * Returns daily (24h) or weekly (7d) activity counts by category.
+ */
+const getMonitoringSummary = asyncHandler(async (req, res) => {
+  const { userId, period = 'weekly' } = req.query;
+  const days = period === 'daily' ? 1 : 7;
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+  const matchStage = { detectedAt: { $gte: since } };
+
+  if (req.user.role === 'user') {
+    matchStage.user = req.user._id;
+  } else if (req.user.role === 'caretaker') {
+    const assignedUserIds = await getAssignedUserIdsForCaretaker(req.user._id);
+    if (userId) {
+      const isAssigned = assignedUserIds.some((id) => String(id) === String(userId));
+      if (!isAssigned) {
+        throw new ApiError(403, 'You are not assigned to this user.');
+      }
+      matchStage.user = assignedUserIds.find((id) => String(id) === String(userId));
+    } else {
+      matchStage.user = { $in: assignedUserIds };
+    }
+  } else if (userId) {
+    matchStage.user = req.user._id.constructor.createFromHexString(userId);
+  }
+
+  const categoryCounts = await MonitoringEvent.aggregate([
+    { $match: matchStage },
+    {
+      $group: {
+        _id: '$activityCategory',
+        count: { $sum: 1 },
+        avgConfidence: { $avg: '$confidenceScore' },
+      },
+    },
+  ]);
+
+  const summary = {
+    period: period === 'daily' ? 'daily' : 'weekly',
+    since,
+    totalEvents: categoryCounts.reduce((acc, item) => acc + item.count, 0),
+    byCategory: categoryCounts.map((item) => ({
+      category: item._id,
+      count: item.count,
+      avgConfidence: Number((item.avgConfidence || 0).toFixed(3)),
+    })),
+  };
+
+  return sendResponse(res, 200, 'Monitoring summary retrieved successfully', summary);
+});
+
 module.exports = {
   createMonitoringEvent,
   listMonitoringEvents,
+  getMonitoringSummary,
 };

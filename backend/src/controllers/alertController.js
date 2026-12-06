@@ -11,6 +11,10 @@ const {
   isCaretakerAssignedToUser,
 } = require('../services/accessService');
 const { createAndEmitNotification } = require('../services/notificationService');
+const {
+  scheduleCountdownEscalation,
+  clearCountdownEscalation,
+} = require('../services/alertEscalationService');
 
 /**
  * POST /api/alerts
@@ -56,6 +60,10 @@ const createAlert = asyncHandler(async (req, res) => {
     message,
     notifiedCaretakers: caretakerIds,
   });
+
+  if (alert.status === 'countdown') {
+    scheduleCountdownEscalation(alert._id);
+  }
 
   emitToUser(String(targetUserId), 'alert:new', alert);
   emitToRole('admin', 'alert:new', alert);
@@ -161,6 +169,7 @@ const updateAlertStatus = asyncHandler(async (req, res) => {
   }
 
   await alert.save();
+  clearCountdownEscalation(alert._id);
 
   if (alert.monitoringEvent) {
     const eventStatusMap = {
